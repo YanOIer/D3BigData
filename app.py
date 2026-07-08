@@ -1,14 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""
-D3BigData API 服务器 - 从 MySQL 获取数据并提供给前端
-"""
 
 from flask import Flask, jsonify, send_file
 from flask_cors import CORS
 import pymysql
-import json
-from datetime import datetime, timedelta
 
 app = Flask(__name__)
 CORS(app)
@@ -28,7 +23,6 @@ def get_db():
 
 @app.route('/api/dc-distribution')
 def dc_distribution():
-    """机房分布数据"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -40,7 +34,6 @@ def dc_distribution():
 
 @app.route('/api/model-distribution')
 def model_distribution():
-    """型号分布数据"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -52,7 +45,6 @@ def model_distribution():
 
 @app.route('/api/cpu-trend')
 def cpu_trend():
-    """CPU 7日趋势"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -60,7 +52,7 @@ def cpu_trend():
             SELECT hour_str, 
                    ROUND(100 - AVG(avg_value), 2) as cpu_usage,
                    ROUND(AVG(CASE WHEN metric_name='mem_used' THEN avg_value/(avg_value+1024)*100 END), 2) as mem_usage,
-                   ROUND(AVG(CASE WHEN metric_name LIKE '%util%' THEN avg_value END), 2) as disk_usage
+                   ROUND(AVG(CASE WHEN metric_name LIKE '%%util%%' THEN avg_value END), 2) as disk_usage
             FROM pref_hourly_summary 
             WHERE metric_name IN ('cpu_idle', 'mem_used')
             GROUP BY hour_str
@@ -77,7 +69,6 @@ def cpu_trend():
 
 @app.route('/api/net-traffic')
 def net_traffic():
-    """网络流量24H"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -102,16 +93,15 @@ def net_traffic():
 
 @app.route('/api/disk-io-top10')
 def disk_io_top10():
-    """磁盘IO TOP10"""
     db = get_db()
     try:
         cursor = db.cursor()
         cursor.execute('''
             SELECT hostid,
-                   ROUND(SUM(CASE WHEN metric_name LIKE '%read%' THEN avg_value ELSE 0 END), 2) as total_read,
-                   ROUND(SUM(CASE WHEN metric_name LIKE '%write%' THEN avg_value ELSE 0 END), 2) as total_write
+                   ROUND(SUM(CASE WHEN metric_name LIKE '%%read%%' THEN avg_value ELSE 0 END), 2) as total_read,
+                   ROUND(SUM(CASE WHEN metric_name LIKE '%%write%%' THEN avg_value ELSE 0 END), 2) as total_write
             FROM disk_hourly_summary
-            WHERE metric_name LIKE '%read%' OR metric_name LIKE '%write%'
+            WHERE metric_name LIKE '%%read%%' OR metric_name LIKE '%%write%%'
             GROUP BY hostid
             ORDER BY total_read + total_write DESC
             LIMIT 10
@@ -131,7 +121,6 @@ def disk_io_top10():
 
 @app.route('/api/host-risk')
 def host_risk():
-    """主机风险排行"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -155,7 +144,6 @@ def host_risk():
 
 @app.route('/api/health-gauge')
 def health_gauge():
-    """健康评分"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -167,7 +155,6 @@ def health_gauge():
         ''')
         result = cursor.fetchone()
         score = result['score'] if result and result['score'] else 84.3
-        # Invert: higher cpu_idle = better health
         health = round(100 - (100 - float(score)), 1)
         return jsonify({'score': health})
     finally:
@@ -175,7 +162,6 @@ def health_gauge():
 
 @app.route('/api/alarms')
 def alarms():
-    """告警信息"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -190,7 +176,7 @@ def alarms():
                     ELSE 'info'
                 END as level
             FROM disk_hourly_summary
-            WHERE metric_name LIKE '%await%' AND avg_value > 15
+            WHERE metric_name LIKE '%%await%%' AND avg_value > 15
             ORDER BY avg_value DESC
             LIMIT 12
         ''')
@@ -201,7 +187,6 @@ def alarms():
 
 @app.route('/api/health-matrix')
 def health_matrix():
-    """主机健康矩阵"""
     db = get_db()
     try:
         cursor = db.cursor()
@@ -236,6 +221,6 @@ if __name__ == '__main__':
     print("=" * 50)
     print("D3BigData API Server")
     print("=" * 50)
-    print("访问 http://localhost:5000 查看大屏")
+    print("Open http://localhost:5000 to view dashboard")
     print("=" * 50)
     app.run(host='0.0.0.0', port=5000, debug=True)
