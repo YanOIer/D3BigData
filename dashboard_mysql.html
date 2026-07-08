@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SEA DATA LAB · NOC - 数据可视化大屏 (MySQL)</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a1628;
+            color: #e0e6ed;
+            font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+            overflow-x: hidden;
+            min-height: 100vh;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 24px;
+            background: linear-gradient(90deg, #0d2137 0%, #1a3a5c 50%, #0d2137 100%);
+            border-bottom: 2px solid #1e5a8a;
+        }
+        .header-title {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: 4px;
+            background: linear-gradient(90deg, #00d4ff, #00ff88);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header-subtitle { font-size: 12px; color: #5a8aaa; margin-top: 2px; }
+        .header-center { text-align: center; }
+        .header-date { font-size: 14px; color: #5a8aaa; }
+        .header-time {
+            font-size: 32px; font-weight: 700; color: #00d4ff;
+            font-family: 'Courier New', monospace; letter-spacing: 3px;
+        }
+        .header-stats { display: flex; gap: 20px; }
+        .stat-item { text-align: center; }
+        .stat-value { font-size: 22px; font-weight: 700; color: #00ff88; }
+        .stat-value.warning { color: #ffaa00; }
+        .stat-value.danger { color: #ff4444; }
+        .stat-label { font-size: 11px; color: #5a8aaa; }
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr 1fr;
+            gap: 12px;
+            padding: 12px;
+            height: calc(100vh - 80px);
+        }
+        .panel {
+            background: linear-gradient(135deg, #0d1f33 0%, #0a1628 100%);
+            border: 1px solid #1e3a5a;
+            border-radius: 8px;
+            padding: 12px;
+            position: relative;
+            overflow: hidden;
+        }
+        .panel::before {
+            content: '';
+            position: absolute; top: 0; left: 0; right: 0; height: 2px;
+            background: linear-gradient(90deg, transparent, #00d4ff, transparent);
+        }
+        .panel-title {
+            font-size: 14px; font-weight: 600; color: #00d4ff;
+            margin-bottom: 8px; display: flex; align-items: center; gap: 6px;
+        }
+        .panel-title .badge {
+            margin-left: auto; font-size: 11px; padding: 2px 8px;
+            border-radius: 4px; background: #1e3a5a; color: #5a8aaa;
+        }
+        .left-col, .right-col { display: flex; flex-direction: column; gap: 12px; }
+        .center-col { display: flex; flex-direction: column; gap: 12px; }
+        .chart-donut { height: 200px; }
+        .chart-line { height: 100%; min-height: 300px; }
+        .health-matrix {
+            display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 8px;
+        }
+        .matrix-cell {
+            aspect-ratio: 1; border-radius: 6px; display: flex;
+            align-items: center; justify-content: center;
+            font-size: 12px; font-weight: 600; cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .matrix-cell:hover { transform: scale(1.1); box-shadow: 0 0 12px rgba(0,212,255,0.4); }
+        .matrix-cell.healthy { background: linear-gradient(135deg, #00cc66, #00aa55); color: white; }
+        .matrix-cell.warning { background: linear-gradient(135deg, #ffaa00, #ff8800); color: white; }
+        .matrix-cell.danger { background: linear-gradient(135deg, #ff4444, #cc2222); color: white; }
+        .gauge-container { display: flex; align-items: center; justify-content: center; height: 200px; }
+        .alarm-stream { overflow-y: auto; max-height: 250px; font-size: 12px; }
+        .alarm-item {
+            display: flex; align-items: center; padding: 6px 8px;
+            border-bottom: 1px solid #1e3a5a; gap: 8px;
+        }
+        .alarm-item:hover { background: rgba(0,212,255,0.05); }
+        .alarm-time { color: #5a8aaa; font-family: monospace; white-space: nowrap; }
+        .alarm-host { color: #00d4ff; font-weight: 600; white-space: nowrap; }
+        .alarm-msg { color: #c0c8d0; flex: 1; }
+        .alarm-level {
+            padding: 2px 8px; border-radius: 4px;
+            font-size: 11px; font-weight: 600; white-space: nowrap;
+        }
+        .alarm-level.critical { background: #ff4444; color: white; }
+        .alarm-level.warning { background: #ffaa00; color: #1a1a1a; }
+        .alarm-level.info { background: #1e5a8a; color: #00d4ff; }
+        .disk-list { overflow-y: auto; }
+        .disk-item { display: flex; align-items: center; padding: 3px 0; gap: 6px; }
+        .disk-host { width: 45px; font-size: 11px; color: #5a8aaa; }
+        .disk-bar-bg {
+            flex: 1; height: 14px; background: #1e3a5a;
+            border-radius: 3px; overflow: hidden; display: flex;
+        }
+        .disk-bar-read { height: 100%; background: linear-gradient(90deg, #00d4ff, #0088ff); }
+        .disk-bar-write { height: 100%; background: linear-gradient(90deg, #ff8800, #ffaa00); }
+        .disk-value { width: 70px; font-size: 10px; color: #5a8aaa; text-align: right; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: #0a1628; }
+        ::-webkit-scrollbar-thumb { background: #1e5a8a; border-radius: 2px; }
+        .bottom-row { display: flex; gap: 12px; flex: 1; }
+        .bottom-row .panel { flex: 1; }
+        .loading { text-align: center; padding: 20px; color: #5a8aaa; }
+    </style>
+</head>
+<body>
+<div class="header">
+    <div>
+        <div class="header-title">SEA DATA LAB · NOC</div>
+        <div class="header-subtitle">智能数据实验室 · 服务器监控指挥中心 / MySQL 数据源</div>
+    </div>
+    <div class="header-center">
+        <div class="header-date" id="headerDate"></div>
+        <div class="header-time" id="headerTime"></div>
+    </div>
+    <div class="header-stats">
+        <div class="stat-item"><div class="stat-value" id="statHosts">--</div><div class="stat-label">总主机</div></div>
+        <div class="stat-item"><div class="stat-value" id="statOnline">--</div><div class="stat-label">在线</div></div>
+        <div class="stat-item"><div class="stat-value">55</div><div class="stat-label">指标</div></div>
+        <div class="stat-item"><div class="stat-value" id="statAlarms">--</div><div class="stat-label">告警</div></div>
+        <div class="stat-item"><div class="stat-value warning" id="statHealth">--</div><div class="stat-label">全网健康</div></div>
+    </div>
+</div>
+<div class="main-grid">
+    <div class="left-col">
+        <div class="panel">
+            <div class="panel-title"><span>?</span> 机房健康分布 <span class="badge">DC Distribution</span></div>
+            <div id="dcChart" class="chart-donut"></div>
+        </div>
+        <div class="panel">
+            <div class="panel-title"><span>??</span> 硬件型号分布 <span class="badge">Server Models</span></div>
+            <div id="modelChart" class="chart-donut"></div>
+        </div>
+        <div class="panel" style="flex:1;">
+            <div class="panel-title"><span>??</span> 主机风险排行 TOP10 <span class="badge">Risk Ranking</span></div>
+            <div id="riskChart" style="height:280px;"><div class="loading">加载中...</div></div>
+        </div>
+    </div>
+    <div class="center-col">
+        <div class="panel" style="flex:2;">
+            <div class="panel-title"><span>?</span> 核心指标 7 日走势 <span class="badge">7 Days x 24 Hours Trend</span></div>
+            <div id="trendChart" class="chart-line"><div class="loading">加载中...</div></div>
+        </div>
+        <div class="bottom-row">
+            <div class="panel">
+                <div class="panel-title"><span>?</span> 今日健康仪表盘 <span class="badge">Health Gauge</span></div>
+                <div id="gaugeChart" class="gauge-container"><div class="loading">加载中...</div></div>
+            </div>
+            <div class="panel">
+                <div class="panel-title"><span></span> 主机健康矩阵 <span class="badge">20 Hosts</span></div>
+                <div class="health-matrix" id="healthMatrix"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+    </div>
+    <div class="right-col">
+        <div class="panel">
+            <div class="panel-title"><span></span> 网络流量 24H <span class="badge">Net I/O Stacked</span></div>
+            <div id="netChart" style="height:180px;"><div class="loading">加载中...</div></div>
+        </div>
+        <div class="panel">
+            <div class="panel-title"><span>?</span> 磁盘读写 TOP10 <span class="badge">Disk I/O · MB/s</span></div>
+            <div class="disk-list" id="diskList"><div class="loading">加载中...</div></div>
+        </div>
+        <div class="panel" style="flex:1;">
+            <div class="panel-title"><span></span> 实时告警滚动 <span class="badge">Live Alarm Stream</span></div>
+            <div class="alarm-stream" id="alarmStream"><div class="loading">加载中...</div></div>
+        </div>
+    </div>
+</div>
+<script>
+// Clock
+function updateClock() {
+    const now = new Date();
+    const timeStr = now.toTimeString().split(' ')[0];
+    const days = ['日','一','二','三','四','五','六'];
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} 周${days[now.getDay()]}`;
+    document.getElementById('headerTime').textContent = timeStr;
+    document.getElementById('headerDate').textContent = dateStr;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// API 数据获取
+const API_BASE = '';
+
+async function fetchData(url) {
+    try {
+        const res = await fetch(API_BASE + url);
+        return await res.json();
+    } catch(e) {
+        console.error('Fetch error:', url, e);
+        return null;
+    }
+}
+
+// DC Distribution Chart
+const dcChart = echarts.init(document.getElementById('dcChart'));
+fetchData('/api/dc-distribution').then(data => {
+    if (!data || !data.length) return;
+    const dcColors = {'A机房':'#00d4ff','B机房':'#00ff88','C机房':'#ffaa00','D机房':'#ff6644','E机房':'#aa44ff'};
+    dcChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c}台 ({d}%)' },
+        legend: { orient: 'vertical', right: 10, top: 'center', textStyle: { color: '#8a9aaa', fontSize: 11 } },
+        series: [{
+            type: 'pie', radius: ['40%', '70%'], center: ['35%', '50%'],
+            itemStyle: { borderColor: '#0a1628', borderWidth: 2 },
+            label: { show: true, position: 'outside', formatter: '{b}\n{c}台', color: '#8a9aaa', fontSize: 11 },
+            labelLine: { lineStyle: { color: '#2a4a6a' } },
+            data: data.map(d => ({
+                name: d.name, value: d.value,
+                itemStyle: { color: dcColors[d.name] || '#ff44aa' }
+            }))
+        }]
+    });
+    document.getElementById('statHosts').textContent = data.reduce((s,d) => s+d.value, 0);
+    document.getElementById('statOnline').textContent = data.reduce((s,d) => s+d.value, 0);
+});
+
+// Model Distribution Chart
+const modelChart = echarts.init(document.getElementById('modelChart'));
+fetchData('/api/model-distribution').then(data => {
+    if (!data || !data.length) return;
+    const colors = ['#00d4ff','#00ff88','#ffaa00','#ff6644','#aa44ff','#ff44aa'];
+    modelChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c}台 ({d}%)' },
+        legend: { orient: 'vertical', right: 5, top: 'center', textStyle: { color: '#8a9aaa', fontSize: 10 } },
+        series: [{
+            type: 'pie', radius: ['35%', '65%'], center: ['35%', '50%'],
+            itemStyle: { borderColor: '#0a1628', borderWidth: 2 },
+            label: { show: true, position: 'outside', formatter: '{b}\n{c}', color: '#8a9aaa', fontSize: 10 },
+            labelLine: { lineStyle: { color: '#2a4a6a' } },
+            data: data.map((d, i) => ({
+                name: d.name, value: d.value,
+                itemStyle: { color: colors[i % colors.length] }
+            }))
+        }]
+    });
+});
+
+// 7-Day Trend Chart
+const trendChart = echarts.init(document.getElementById('trendChart'));
+fetchData('/api/cpu-trend').then(data => {
+    if (!data || !data.hours) return;
+    const hours = data.hours.map(h => h.slice(-5));
+    trendChart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['CPU 使用率', '内存 使用率', '磁盘 使用率'], textStyle: { color: '#8a9aaa' }, top: 5 },
+        grid: { left: 50, right: 20, top: 40, bottom: 30 },
+        xAxis: { type: 'category', data: hours, axisLabel: { color: '#5a8aaa', fontSize: 10, interval: 23 }, axisLine: { lineStyle: { color: '#1e3a5a' } } },
+        yAxis: { type: 'value', max: 100, axisLabel: { color: '#5a8aaa', formatter: '{value}%' }, splitLine: { lineStyle: { color: '#1e3a5a', type: 'dashed' } } },
+        series: [
+            { name: 'CPU 使用率', type: 'line', data: data.cpu, smooth: true, showSymbol: false, lineStyle: { color: '#ff8800', width: 1.5 }, areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(255,136,0,0.3)'},{offset:1,color:'rgba(255,136,0,0)'}]) } },
+            { name: '内存 使用率', type: 'line', data: data.mem, smooth: true, showSymbol: false, lineStyle: { color: '#aa44ff', width: 1.5 }, areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(170,68,255,0.2)'},{offset:1,color:'rgba(170,68,255,0)'}]) } },
+            { name: '磁盘 使用率', type: 'line', data: data.disk, smooth: true, showSymbol: false, lineStyle: { color: '#00d4ff', width: 1.5 }, areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(0,212,255,0.15)'},{offset:1,color:'rgba(0,212,255,0)'}]) } }
+        ]
+    });
+});
+
+// Network Traffic Chart
+const netChart = echarts.init(document.getElementById('netChart'));
+fetchData('/api/net-traffic').then(data => {
+    if (!data || !data.hours) return;
+    netChart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['入站', '出站'], textStyle: { color: '#8a9aaa', fontSize: 11 }, top: 0, right: 0 },
+        grid: { left: 40, right: 10, top: 30, bottom: 20 },
+        xAxis: { type: 'category', data: data.hours, axisLabel: { color: '#5a8aaa', fontSize: 10, interval: 5 }, axisLine: { lineStyle: { color: '#1e3a5a' } } },
+        yAxis: { type: 'value', axisLabel: { color: '#5a8aaa', fontSize: 10 }, splitLine: { lineStyle: { color: '#1e3a5a', type: 'dashed' } } },
+        series: [
+            { name: '入站', type: 'bar', stack: 'total', data: data.net_in, itemStyle: { color: '#00d4ff' }, barWidth: '80%' },
+            { name: '出站', type: 'bar', stack: 'total', data: data.net_out, itemStyle: { color: '#ff8800' }, barWidth: '80%' }
+        ]
+    });
+});
+
+// Health Gauge Chart
+const gaugeChart = echarts.init(document.getElementById('gaugeChart'));
+fetchData('/api/health-gauge').then(data => {
+    if (!data) return;
+    document.getElementById('statHealth').textContent = data.score + '%';
+    gaugeChart.setOption({
+        series: [{
+            type: 'gauge', startAngle: 200, endAngle: -20, min: 0, max: 100, radius: '90%', center: ['50%', '55%'],
+            axisLine: { lineStyle: { width: 12, color: [[0.3,'#ff4444'],[0.6,'#ffaa00'],[0.8,'#00d4ff'],[1,'#00ff88']] } },
+            pointer: { itemStyle: { color: '#00ff88' }, width: 4, length: '60%' },
+            axisTick: { show: false }, splitLine: { show: false },
+            axisLabel: { color: '#5a8aaa', fontSize: 10, distance: 15 },
+            detail: { valueAnimation: true, formatter: '{value}', color: '#00ff88', fontSize: 36, fontWeight: 'bold', offsetCenter: [0, '30%'] },
+            title: { show: true, offsetCenter: [0, '60%'], color: '#5a8aaa', fontSize: 12 },
+            data: [{ value: data.score, name: '全网健康评分' }]
+        }]
+    });
+});
+
+// Risk Chart
+const riskChart = echarts.init(document.getElementById('riskChart'));
+fetchData('/api/host-risk').then(data => {
+    if (!data || !data.length) return;
+    const hosts = data.map(d => d.host).reverse();
+    const scores = data.map(d => d.risk_score).reverse();
+    riskChart.setOption({
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        grid: { left: 50, right: 60, top: 10, bottom: 10 },
+        xAxis: { type: 'value', max: 100, axisLabel: { show: false }, splitLine: { show: false } },
+        yAxis: { type: 'category', data: hosts, axisLabel: { color: '#8a9aaa', fontSize: 11 }, axisLine: { show: false }, axisTick: { show: false } },
+        series: [{
+            type: 'bar', data: scores.map(s => ({
+                value: s,
+                itemStyle: {
+                    color: s >= 80 ? new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:'#ff4444'},{offset:1,color:'#ff8800'}]) :
+                           s >= 60 ? new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:'#ffaa00'},{offset:1,color:'#ffcc00'}]) :
+                           new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:'#00cc66'},{offset:1,color:'#00ff88'}])
+                }
+            })),
+            barWidth: '60%',
+            label: { show: true, position: 'right', formatter: p => Math.round(p.value) + '分', color: '#5a8aaa', fontSize: 10 }
+        }]
+    });
+});
+
+// Health Matrix
+fetchData('/api/health-matrix').then(data => {
+    if (!data) return;
+    const matrix = document.getElementById('healthMatrix');
+    matrix.innerHTML = '';
+    data.forEach(d => {
+        const cell = document.createElement('div');
+        cell.className = 'matrix-cell ' + d.status;
+        cell.textContent = d.host;
+        cell.title = d.host + ' - 评分:' + Math.round(d.score);
+        matrix.appendChild(cell);
+    });
+});
+
+// Disk IO List
+fetchData('/api/disk-io-top10').then(data => {
+    if (!data || !data.length) return;
+    const list = document.getElementById('diskList');
+    list.innerHTML = '';
+    const maxVal = Math.max(...data.map(d => d.read + d.write));
+    data.forEach(d => {
+        const readPct = (d.read / maxVal * 100).toFixed(1);
+        const writePct = (d.write / maxVal * 100).toFixed(1);
+        list.innerHTML += `<div class="disk-item">
+            <span class="disk-host">${d.host}</span>
+            <div class="disk-bar-bg"><div class="disk-bar-read" style="width:${readPct}%"></div><div class="disk-bar-write" style="width:${writePct}%"></div></div>
+            <span class="disk-value">${d.read.toFixed(1)} / ${d.write.toFixed(1)}</span>
+        </div>`;
+    });
+});
+
+// Alarm Stream
+fetchData('/api/alarms').then(data => {
+    if (!data || !data.length) return;
+    document.getElementById('statAlarms').textContent = data.length;
+    const stream = document.getElementById('alarmStream');
+    stream.innerHTML = '';
+    const levelText = {critical:'严重', warning:'警告', info:'信息'};
+    data.forEach(a => {
+        stream.innerHTML += `<div class="alarm-item">
+            <span class="alarm-time">${a.time}</span>
+            <span class="alarm-host">${a.host}</span>
+            <span class="alarm-msg">${a.msg}</span>
+            <span class="alarm-level ${a.level}">${levelText[a.level]||a.level}</span>
+        </div>`;
+    });
+});
+
+// Resize
+window.addEventListener('resize', () => {
+    dcChart.resize(); modelChart.resize(); trendChart.resize();
+    netChart.resize(); gaugeChart.resize(); riskChart.resize();
+});
+</script>
+</body>
+</html>
